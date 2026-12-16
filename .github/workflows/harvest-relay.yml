@@ -1,0 +1,55 @@
+name: Air-Gapped Harvest Relay
+
+on:
+  schedule:
+    - cron: "0 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: harvest-relay
+  cancel-in-progress: false
+
+jobs:
+  relay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Connect to Tailscale (ephemeral)
+        uses: tailscale/github-action@v3
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+
+      - name: Restore bridge cursor state
+        uses: actions/cache@v4
+        with:
+          path: sandbox/sync_harvest_bridge_state.json
+          key: harvest-bridge-state-${{ github.run_id }}
+          restore-keys: harvest-bridge-state-
+
+      - name: Configure SSH keys and hosts
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "${{ secrets.HONEYPOT_SSH_KEY }}" > ~/.ssh/honeypot_key
+          printf '%s\n' "${{ secrets.SANDBOX_SSH_KEY }}" > ~/.ssh/sandbox_key
+          chmod 600 ~/.ssh/honeypot_key ~/.ssh/sandbox_key
+          cat << 'EOF' > ~/.ssh/config
+          Host honeypot
+            HostName ${{ secrets.HONEYPOT_HOST }}
+            User root
+            IdentityFile ~/.ssh/honeypot_key
+            StrictHostKeyChecking accept-new
+          Host sandbox
+            HostName ${{ secrets.SANDBOX_HOST }}
+            User sandbox
+            IdentityFile ~/.ssh/sandbox_key
+            StrictHostKeyChecking accept-new
+          EOF
+          chmod 600 ~/.ssh/config
+
+      - name: Run harvest relay bridge
+        run: python3 sandbox/sync_harvest_bridge.py

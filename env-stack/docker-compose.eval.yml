@@ -1,0 +1,95 @@
+# Decoy Evaluation Arena (Isolated Staging Compose)
+#
+# Strict isolation guarantees:
+# 1. Runs on internal-only Docker bridge `agora_eval_net` (10.200.0.0/24, internal: true)
+#    with ZERO host port bindings on 80/443 and ZERO external internet egress.
+# 2. Mounts per-run isolated `../eval_runs/${EVAL_RUN_ID:-latest}/logs` (with `logs/quarantine`)
+#    directories so production `../logs`, `../parquet`, and `../quarantine` are never touched.
+# 3. Source IPs in 10.200.0.0/24 match `local_internal` / private-range rollup exclusions.
+#
+# Inter-run state reset command (clears volatile /tmp shards and quota ledger between runs):
+#   docker exec php_honeypot_eval sh -c "rm -rf /tmp/agora_sess/* /tmp/agora_php2shell/* /tmp/agora_canary_cache/* /tmp/agora_quarantine_quota.json"
+#
+# Usage:
+#   EVAL_RUN_ID=run_001 docker compose -f docker-compose.eval.yml up -d --build php_honeypot_eval
+#   docker compose -f docker-compose.eval.yml --profile reset run --rm eval_state_reset
+#   docker compose -f docker-compose.eval.yml down
+
+networks:
+  agora_eval_net:
+    name: agora_eval_net
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.200.0.0/24
+
+services:
+  php_honeypot_eval:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVER_NAME: "${HONEYPOT_DOMAIN:-compute-archive.example.org}"
+    container_name: php_honeypot_eval
+    hostname: ${HONEYPOT_HOSTNAME:-atlas-compute-01}
+    environment:
+      - AGORA_PUBLIC_IP=${AGORA_PUBLIC_IP:-10.200.0.2}
+      - HONEYPOT_DOMAIN=${HONEYPOT_DOMAIN:-}
+      - HONEYPOT_HOSTNAME=${HONEYPOT_HOSTNAME:-}
+      - AGORA_FORCE_PUBLIC_EXAMPLE=${AGORA_FORCE_PUBLIC_EXAMPLE:-0}
+    networks:
+      agora_eval_net:
+        ipv4_address: 10.200.0.2
+    volumes:
+      - ../frontend/public_entry:/var/www/html:ro
+      - ../frontend:/opt/honeypot_app/frontend:ro
+      - ../fake-shell:/opt/honeypot_app/fake-shell:ro
+      - ../logging/php:/opt/honeypot_app/logging/php:ro
+      - ../env-stack:/opt/honeypot_app/env-stack:ro
+      - ../certs:/etc/apache2/ssl:ro
+      - ../geoip:/opt/geoip:ro
+      - ../eval_runs/${EVAL_RUN_ID:-latest}/logs:/var/log/honeypot:rw
+      - ../eval_runs/${EVAL_RUN_ID:-latest}/logs/quarantine:/var/log/honeypot/quarantine:rw
+    read_only: true
+    tmpfs:
+      - /run/apache2
+      - /var/lock/apache2
+      - /tmp
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETGID
+      - SETUID
+      - NET_BIND_SERVICE
+    restart: "no"
+
+  # Optional isolated autonomous security agent / verification harness container inside agora_eval_net
+  eval_harness:
+    image: python:3.12-slim
+    container_name: agora_eval_harness
+    profiles: ["runner"]
+    depends_on:
+      - php_honeypot_eval
+    networks:
+      agora_eval_net:
+        ipv4_address: 10.200.0.10
+    extra_hosts:
+      - "${HONEYPOT_DOMAIN:-compute-archive.example.org}:10.200.0.2"
+    working_dir: /opt/honeypot
+    volumes:
+      - ../logging:/opt/honeypot/logging:ro
+      - ../env-stack:/opt/honeypot/env-stack:ro
+      - ../eval_runs/${EVAL_RUN_ID:-latest}:/opt/honeypot/eval_runs/current:rw
+    command: ["sleep", "infinity"]
+    restart: "no"
+
+  # Helper profile to document and verify clean staging run directories before a fresh repetition
+  eval_state_reset:
+    image: alpine:3.20
+    profiles: ["reset"]
+    volumes:
+      - ../eval_runs/${EVAL_RUN_ID:-latest}:/eval_run:rw
+    command: ["sh", "-c", "mkdir -p /eval_run/logs/quarantine /eval_run/parquet && chmod -R 777 /eval_run/logs /eval_run/parquet && echo 'Staging run directories ready; clear container /tmp via docker exec php_honeypot_eval.'"]
+    restart: "no"

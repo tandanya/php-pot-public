@@ -1,0 +1,29 @@
+# Private Deployment Overlays & Sensitive Assets (Never Public on GitHub)
+frontend/private/
+env-stack/private/
+sandbox/private/
+logging/private/
+dashboard/private/
+docs/private/
+honeypot-dashboard.html
+GEMINI.md
+human/
+quarantine/
+logs/
+certs/
+geoip/
+parquet/
+.env
+**/.env
+.sensor_env
+**/.sensor_env
+.duckdns.env
+**/.duckdns.env
+
+# Build, Cache, State & Backup Artifacts
+**/__pycache__/
+*.pyc
+*.bak-*
+**/sync_harvest_bridge_state.json
+eval_runs/
+**/eval_runs/

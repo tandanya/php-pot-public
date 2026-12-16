@@ -1,0 +1,5 @@
+# Public template — copy to env-stack/private/.sensor_env on sensor and sandbox nodes
+# Comma-separated list of protected sensor/sandbox/relay IPs and domains
+AGORA_DENYLIST_IPS="203.0.113.10,198.51.100.20,compute-archive.example.org"
+# Optional HMAC signing key override for sandbox triage manifests
+# AGORA_HMAC_KEY="replace-with-random-hex-secret"

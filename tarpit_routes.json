@@ -1,0 +1,8 @@
+{
+  "decoy_routes": [
+    "/bins/x86_mutant.elf",
+    "/init.sh"
+  ],
+  "advertised_bytes": 10485760,
+  "usleep_delay_ms": 250
+}
